@@ -1,9 +1,9 @@
 """Latest-only inference worker; predictions are logged, never sent to a controller."""
-import time
-import json
 from collections import deque
-from queue import Queue, Full, Empty
+from queue import Queue, Empty, Full
 from threading import Thread
+import json
+import time
 import numpy as np
 import torch
 from .data import HISTORY, VISUAL_HISTORY, STEP_MS, tensors
