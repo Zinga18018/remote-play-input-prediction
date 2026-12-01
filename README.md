@@ -11,6 +11,7 @@ A research prototype for investigating short-horizon input forecasting in remote
 ![Computer Vision](https://img.shields.io/badge/Computer_Vision-CNN_%7C_ViT-475569?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0F766E?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Research_Prototype-6366F1?style=flat-square)
+[![Tests](https://github.com/Zinga18018/remote-play-input-prediction/actions/workflows/tests.yml/badge.svg)](https://github.com/Zinga18018/remote-play-input-prediction/actions/workflows/tests.yml)
 
 [Experiment design](docs/experiment.md) · [GTA V recording guide](docs/recording-gta.md) · [Smoke-test evidence](docs/smoke-test.json)
 
