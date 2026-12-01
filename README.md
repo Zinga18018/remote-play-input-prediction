@@ -1,144 +1,149 @@
-<div align="center">
-
 # Remote Play Input Prediction
 
-**Learning to anticipate controller inputs from gameplay frames and recent actions**
-
-A research prototype for investigating short-horizon input forecasting in remote console gaming.
-
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.3%2B-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
-![Computer Vision](https://img.shields.io/badge/Computer_Vision-CNN_%7C_ViT-475569?style=flat-square)
-![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0F766E?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Research_Prototype-6366F1?style=flat-square)
+[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](Dockerfile)
 [![Tests](https://github.com/Zinga18018/remote-play-input-prediction/actions/workflows/tests.yml/badge.svg)](https://github.com/Zinga18018/remote-play-input-prediction/actions/workflows/tests.yml)
 
-[Experiment design](docs/experiment.md) · [GTA V recording guide](docs/recording-gta.md) · [Smoke-test evidence](docs/smoke-test.json)
+I'm working on this because playing a PS5 over a long-distance connection makes small steering corrections feel delayed. Better routing can help with jitter, but it cannot remove the time it takes for a signal to travel. I wanted to see whether a model could learn enough from the current game view and recent controller movements to anticipate the next action.
 
-</div>
+The first experiment is GTA V driving. The code records frames and gamepad inputs, trains short-horizon forecasting models, and evaluates them against simple baselines. Predictions are logged rather than sent to the console.
 
-## Research question
+[Experiment notes](docs/experiment.md) · [GTA V recording guide](docs/recording-gta.md) · [Local benchmark](docs/benchmark-smoke.md)
 
-Long-distance Remote Play introduces unavoidable propagation delay. A relay may improve routing or jitter, but cannot remove that physical constraint. Could recent visual context and controller history predict a player's next analog action early enough to offset some perceived input delay?
-
-The project starts with synchronized observation, offline evaluation and shadow inference. **No speculative inputs are sent to the console.** A retail PS5 has no game-state rollback, so erroneous predictions can worsen gameplay. No real-world latency reduction has been demonstrated.
-
-| Forecast horizons | Observation rate | Controller inputs |
-| :---: | :---: | :---: |
-| 50 / 100 / 150 ms | Target 40 Hz | 6 analog axes |
-
-## Architecture
+## How it works
 
 ```mermaid
-flowchart LR
-    A[PS5 / Remote Play] --> B[Visible gameplay frames]
-    C[Physical gamepad] --> D[Controller states]
-    B --> E[Synchronized recorder]
-    D --> E
-    E --> F[Session files]
-    F --> G[Session-level split]
-    G --> H[Train / validation / test]
-    H --> I[Prediction model]
-    I --> J[Shadow inference]
-    F --> K[Future ground truth]
-    J --> L[Offline evaluation]
-    K --> L
+flowchart TD
+    A["PS5 Remote Play + gamepad"] --> B["Capture RGB frames and six analog inputs"]
+    B --> C["Timestamped NPZ sessions"]
+    C --> D["Audit timing, duplicates and usable windows"]
+    D --> E["Split by recording session"]
+    E --> F["Train history / CNN / ViT models"]
+    F --> G["Select checkpoint and gate on validation"]
+    G --> H["Evaluate on held-out sessions"]
+    H --> I["Compare against persistence and linear forecasts"]
+    I --> J["Log shadow predictions and deadline misses"]
+    classDef capture fill:#12344a,stroke:#5788a2,color:#fff
+    classDef data fill:#17443d,stroke:#58a89a,color:#fff
+    classDef model fill:#37325a,stroke:#a099cd,color:#fff
+    classDef evaluation fill:#51402c,stroke:#bc9e6a,color:#fff
+    class A,B capture
+    class C,D,E data
+    class F,G model
+    class H,I,J evaluation
 ```
 
-## Models and baselines
+A recording targets 40 observations per second. Each sample contains 16 controller observations (375 ms from first to last), plus the latest four RGB frames. The model predicts six analog values at 50, 100 and 150 ms ahead. Buttons are logged, but not predicted or injected.
 
-| Approach | Visual context | Action history |
-| --- | --- | --- |
-| Persistence | No | Yes |
-| Linear extrapolation | No | Yes |
-| History Transformer | No | Yes |
-| CNN + temporal Transformer | Yes | Yes |
-| Small ViT + temporal Transformer | Yes | Yes |
-| Frozen pretrained ViT + temporal head | Yes | Yes |
+| Model | Why compare it? |
+| --- | --- |
+| Persistence | Holding the current input is difficult to beat when the player maintains a turn. |
+| Linear extrapolation | Tests whether recent movement alone is enough. |
+| History Transformer | Learns from controller history without seeing the screen. |
+| CNN + temporal Transformer | Adds local visual features. |
+| Small ViT + temporal Transformer | Tests whether patch attention improves forecasting. |
+| Pretrained ViT | Optional frozen backbone; still needs separate verification. |
 
-The neural models forecast analog inputs and estimate uncertainty. The conservative gate operates on stick axes only; its threshold is chosen using validation sessions. Test sessions remain separate. The pretrained option requires compatible torchvision and a weight download.
+The comparison between history-only and vision models matters more than model size. If the visual model cannot beat the history baseline, extra inference overhead is hard to justify.
 
-## Quick start
+## Run locally
 
-Python 3.11 or newer. In Windows PowerShell:
+For Python 3.11 or newer:
 
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-remoteplay simulate recordings/toy --sessions 6 --seconds 10
-remoteplay train recordings/toy runs/vit --model vit --epochs 5
 python -m pytest -q
+
+remoteplay simulate recordings/toy --sessions 3 --seconds 2
+python -m remoteplay.benchmark recordings/toy runs/toy --epochs 1 --device cpu
 ```
 
-On Linux, activate with `source .venv/bin/activate` instead. The synthetic generator lets you test the pipeline without a console. Its road-like images deliberately encode upcoming turns; results do not establish gameplay performance.
+The toy dataset is deliberately simple. It encodes road turns in synthetic frames and is useful for checking the pipeline, not for estimating real gameplay accuracy.
 
-## Record a real GTA V dataset
+## Run with Docker
 
-Use local screen-region capture plus controller logging; OBS is optional for a separate full-resolution reference video. Capture only the game window and keep credentials, private content and recordings out of the repository.
+The CPU image runs training, data validation and evaluation without a console or GPU. The Compose service mounts only local recording and run directories, and disables runtime networking.
+
+```bash
+docker compose build
+docker compose run --rm lab python -m pytest -q /app/tests
+docker compose run --rm lab remoteplay simulate recordings/toy --sessions 3 --seconds 2
+docker compose run --rm lab python -m remoteplay.benchmark recordings/toy runs/docker-demo --epochs 1 --device cpu
+```
+
+Results appear under `runs/docker-demo/` on the host. Use a new output directory for every benchmark. Capture must run on the desktop with the actual gamepad; it is not part of the CPU container. For CUDA training, use native PyTorch with a compatible GPU installation. Docker verification is configured in GitHub Actions; the image has not been built locally yet.
+
+## Collect the first real dataset
+
+1. Install `python -m pip install -e ".[capture]"`.
+2. Run `remoteplay gamepads` and `remoteplay inspect-pad --index 0`. Copy `controller.example.json` to `controller.local.json` and correct the axis mapping.
+3. Record a short test to check the capture rectangle and controller range.
 
 ```powershell
-pip install -e ".[capture]"
-remoteplay gamepads
-remoteplay inspect-pad --index 0
-Copy-Item controller.example.json controller.local.json
-remoteplay record recordings/gta/drive01.npz --region 0 0 1280 720 --seconds 300 --mapping controller.local.json
+remoteplay record recordings/check/drive01.npz --region 0 0 1280 720 --seconds 30 --mapping controller.local.json
 ```
 
-Adjust the controller mapping and capture rectangle to the actual device. Record twelve five-minute chunks for the initial one-hour GTA V driving experiment. Use diverse sessions rather than random windows from the same session for evaluation.
+Then record twelve five-minute drives, preferably with distinct routes and varied driving conditions. Use [the recording scripts](scripts/) or the [detailed capture instructions](docs/recording-gta.md).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/record_gta_hour.ps1 -RegionLeft 0 -RegionTop 0 -RegionWidth 1280 -RegionHeight 720 -Mapping controller.local.json -OutputFolder recordings/gta_hour
+```bash
+python -m remoteplay.audit recordings/gta_hour --output runs/gta-audit.json
+python -m remoteplay.benchmark recordings/gta_hour runs/gta-v1 --epochs 10
 ```
 
-Linux equivalents and detailed steps are in the [recording guide](docs/recording-gta.md). Direct PS5 decoded-frame preview through chiaki-py is experimental and requires authorized console pairing; hardware verification is outstanding.
+The audit reports timing gaps, frame age, exact duplicate content and usable windows. A session split prevents overlapping windows from a single file appearing on both sides of evaluation; independent driving sessions are still necessary. Adjacent chunks from one continuous drive are not independent experiments.
 
-## Train and evaluate
+The benchmark writes an audit, split assignments, model checkpoints, per-horizon errors and a Markdown comparison. See [the output format](docs/benchmark-smoke.md).
 
-```sh
-remoteplay train recordings/gta_hour runs/history --model history --epochs 10
-remoteplay train recordings/gta_hour runs/cnn --model cnn --epochs 10
-remoteplay train recordings/gta_hour runs/vit --model vit --epochs 10
-```
+## What the results say so far
 
-Compare persistence, linear extrapolation and learned models on held-out sessions. Record MAE per horizon, gated MAE, intervention fraction and harmful-intervention fraction. The optional pretrained model is available via `pip install -e ".[vision]"`.
+The initial ViT smoke test and a subsequent one-epoch comparison both ran on synthetic data. Neither established a neural forecasting advantage.
 
-### Shadow mode
+| Forecast | Persistence MAE | Linear MAE | ViT MAE |
+| --- | ---: | ---: | ---: |
+| 50 ms | 0.02079 | 0.01608 | 0.40913 |
+| 100 ms | 0.04239 | 0.04079 | 0.31029 |
+| 150 ms | 0.06429 | 0.06370 | 0.35172 |
 
-```sh
-remoteplay record recordings/shadow/drive01.npz --region 0 0 1280 720 --seconds 120 --mapping controller.local.json --checkpoint runs/vit/model.pt
+These numbers come from the small CPU smoke run with three two-second sessions and 59 held-out windows. They are not a real-game result. A conservative validation-selected gate can fall back to the last observed action rather than relying on a weak prediction. See the [full comparison](docs/benchmark-smoke.md) for history and CNN results as well.
+
+## Shadow inference
+
+After training, the recorder can run a model alongside normal gameplay.
+
+```bash
+remoteplay record recordings/shadow/drive01.npz --region 0 0 1280 720 --seconds 120 --mapping controller.local.json --checkpoint runs/gta-v1/vit/model.pt
 remoteplay score-shadow recordings/shadow/drive01.npz recordings/shadow/drive01.npz.predictions.jsonl --upstream-ms 100
 ```
 
-Shadow predictions are logged asynchronously, never transmitted as gamepad events. Scoring considers prediction readiness and an assumed upstream delay. This is a counterfactual estimate, not a measured console latency benefit.
+The worker records inference time and queue delay. Replay scoring checks whether a prediction was ready before its target horizon. This estimates possible arrival lead under an assumed network delay, not the actual input-to-photon latency of a PS5.
 
-## Repository map
+## Code map
 
-| Directory / file | Responsibility |
+| File | Purpose |
 | --- | --- |
-| `remoteplay/capture.py` | Screen capture, controller logging and optional native preview |
-| `remoteplay/data.py` | Timestamp alignment, causal windows and session splits |
-| `remoteplay/model.py` | History, CNN and ViT model variants |
-| `remoteplay/train.py` | Training, validation gate selection, held-out evaluation |
-| `remoteplay/gate.py` | Conservative stick-only proposal logic |
-| `remoteplay/shadow.py` | Nonblocking shadow worker |
-| `remoteplay/replay.py` | Prediction readiness and replay scoring |
-| `remoteplay/synthetic.py` | Synthetic road-turn fixture |
-| `scripts/` | Windows and Linux setup, recording and model training |
-| `tests/` | Model, split, gate and deadline tests |
-| `docs/` | Experiment protocol, capture instructions and smoke-test results |
+| [capture.py](remoteplay/capture.py) | Desktop/gamepad capture and experimental PS5 preview |
+| [data.py](remoteplay/data.py) | Causal windows and session splitting |
+| [audit.py](remoteplay/audit.py) | Recording quality checks |
+| [model.py](remoteplay/model.py) | History, CNN and ViT architectures |
+| [train.py](remoteplay/train.py) | Training and validation-only gate selection |
+| [benchmark.py](remoteplay/benchmark.py) | Comparable model runs and report generation |
+| [gate.py](remoteplay/gate.py) | Bounded analog-input proposals |
+| [shadow.py](remoteplay/shadow.py) / [replay.py](remoteplay/replay.py) | Asynchronous inference and offline deadline scoring |
+| [tests/](tests/) | Core behavior and experiment checks |
 
-## Evidence and roadmap
+## Remaining work
 
-- Implemented: synthetic pipeline, causal windowing, session splits, model variants, gate and shadow scoring.
-- Local smoke test: the initial ViT did not beat persistence on the toy data. See the saved report.
-- Next: verify controller mapping and capture on real hardware; collect one hour of GTA V; compare models and baselines; evaluate readiness under realistic timing.
-- Not implemented: live speculative control, WAN clock alignment, console rollback, or a verified reduction in end-to-end latency.
+- [x] Build the recording format, synthetic pipeline and model variants.
+- [x] Add dataset auditing, comparison reports and container configuration.
+- [ ] Verify capture and axis mapping on real hardware.
+- [ ] Collect and evaluate the first hour of GTA V driving.
+- [ ] Measure actual client/host timing and GPU inference overhead.
+- [ ] Decide whether a bounded, opt-in closed-loop experiment is justified.
 
-## Research topics
+No automatic controller injection, game-state rollback, WAN clock synchronization or verified latency reduction has been implemented. Console pairing through chiaki-py remains experimental. See [experiment notes](docs/experiment.md) for the timing assumptions and references.
 
-`ps5` · `remote-play` · `cloud-gaming` · `computer-vision` · `pytorch` · `vision-transformer` · `time-series-forecasting` · `imitation-learning` · `controller-prediction` · `latency` · `gta-v` · `shadow-inference`
-
-## License and attribution
-
-See [LICENSE-NOTICE.md](LICENSE-NOTICE.md). A public distribution license has not yet been selected. This is an independent research prototype, not affiliated with Sony or Rockstar Games. No game assets, credentials or pretrained model weights are distributed.
+Recordings, credentials and model weights stay local. Independent project, not affiliated with Sony or Rockstar Games. See [licensing notice](LICENSE-NOTICE.md).

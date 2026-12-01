@@ -1,0 +1,11 @@
+services:
+  lab:
+    build: .
+    working_dir: /work
+    volumes:
+      - ./recordings:/work/recordings
+      - ./runs:/work/runs
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    init: true

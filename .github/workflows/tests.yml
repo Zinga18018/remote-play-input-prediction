@@ -1,5 +1,7 @@
 name: tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -11,3 +13,14 @@ jobs:
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e '.[dev]'
       - run: python -m pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t remoteplay-lab .
+      - run: docker run --rm --network none remoteplay-lab python -m pytest -q /app/tests
+      - run: |
+          docker run --rm --network none remoteplay-lab sh -ec '
+            remoteplay simulate recordings/toy --sessions 3 --seconds 2
+            python -m remoteplay.benchmark recordings/toy runs/ci --epochs 1 --device cpu
+          '
