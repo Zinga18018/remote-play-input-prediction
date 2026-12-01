@@ -1,4 +1,4 @@
-"""Non-blocking shadow predictions; no controller events are emitted."""
+"""Latest-only inference worker; predictions are logged, never sent to a controller."""
 import time
 import json
 from collections import deque
