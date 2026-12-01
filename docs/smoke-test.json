@@ -1,0 +1,44 @@
+{
+  "samples": 59,
+  "horizons_ms": {
+    "50": {
+      "persistence_mae": 0.00817621499300003,
+      "linear_mae": 0.005952801555395126,
+      "model_mae": 0.332285612821579,
+      "gated_mae": 0.00817621499300003,
+      "stick_intervention_fraction": 0.0,
+      "harm_fraction_given_intervention": null
+    },
+    "100": {
+      "persistence_mae": 0.017159827053546906,
+      "linear_mae": 0.015414448454976082,
+      "model_mae": 0.27738550305366516,
+      "gated_mae": 0.017159827053546906,
+      "stick_intervention_fraction": 0.0,
+      "harm_fraction_given_intervention": null
+    },
+    "150": {
+      "persistence_mae": 0.026619350537657738,
+      "linear_mae": 0.02709684520959854,
+      "model_mae": 0.28518086671829224,
+      "gated_mae": 0.026619350537657738,
+      "stick_intervention_fraction": 0.0,
+      "harm_fraction_given_intervention": null
+    }
+  },
+  "kind": "vit",
+  "gate_threshold": 0.4259434401988983,
+  "validation_mae": 0.256573349237442,
+  "train_sessions": [
+    "toy_03.npz",
+    "toy_01.npz",
+    "toy_00.npz"
+  ],
+  "validation_sessions": [
+    "toy_04.npz"
+  ],
+  "test_sessions": [
+    "toy_02.npz"
+  ],
+  "note": "Offline forecasting, not measured latency improvement."
+}

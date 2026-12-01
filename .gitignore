@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+cache/
+recordings/
+runs/
+*.npz
+*.pt
+*.jsonl
+registration.json
+host_registration.json
+psn_account.json
+.env
+
+controller.local.json

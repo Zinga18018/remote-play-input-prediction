@@ -1,0 +1,5 @@
+{
+  "axes": [0, 1, 2, 3, 4, 5],
+  "invert": [false, false, false, false, false, false],
+  "signed_triggers": true
+}
